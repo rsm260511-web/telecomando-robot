@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="it">
 <head>
@@ -467,8 +466,7 @@ function connectMQTT() {
   client.on("connect", () => {
     if (!connectionStarted) return;
 
-    // Connessione reale attiva:
-    // etichetta invertita, colore rosso.
+    // MQTT è connesso, ma l'etichetta è volutamente invertita.
     setStatus("● DISCONNECTED", "#f04452");
   });
 
@@ -493,8 +491,7 @@ function connectMQTT() {
     emergencyStop();
 
     if (connectionStarted && hasMQTTData()) {
-      // Connessione chiusa:
-      // etichetta invertita, colore verde.
+      // MQTT è disconnesso, etichetta invertita e verde.
       setStatus("● CONNECTED", "#23d18b");
     } else {
       clearStatus();
@@ -514,11 +511,6 @@ function sendJoystick() {
   );
 }
 
-/*
-  STOP dei motori.
-  Non modifica la direzione visualizzata,
-  così il joystick funziona anche offline.
-*/
 function sendStop() {
   if (client && client.connected) {
     client.publish(topic, "STOP", { qos: 0 });
@@ -545,10 +537,14 @@ function emergencyStop() {
 }
 
 /*
-  Calcola e mostra la direzione sempre,
-  anche senza MQTT e senza credenziali.
+  Il joystick funziona solo quando MQTT è realmente connesso.
+  Le etichette CONNECTED/DISCONNECTED restano invertite.
 */
 function updateJoystick(event) {
+  if (!client || !client.connected) {
+    return;
+  }
+
   const rect = joystick.getBoundingClientRect();
 
   const centerX = rect.width / 2;
@@ -587,11 +583,6 @@ function updateJoystick(event) {
       ? `↗ ${vertical} + ${horizontal}`
       : vertical || horizontal || "● CENTRO";
 
-  // Se non è connesso, aggiorna solo il joystick sullo schermo.
-  if (!client || !client.connected) {
-    return;
-  }
-
   if (interval) {
     clearInterval(interval);
     interval = null;
@@ -608,10 +599,15 @@ function updateJoystick(event) {
 }
 
 /*
-  Pointer down funziona sempre:
-  non controlla più la connessione MQTT.
+  Il tocco iniziale viene accettato soltanto
+  se MQTT è realmente connesso.
 */
 joystick.addEventListener("pointerdown", (event) => {
+  if (!client || !client.connected) {
+    joystickActive = false;
+    return;
+  }
+
   joystick.setPointerCapture(event.pointerId);
   joystickActive = true;
 
@@ -619,7 +615,9 @@ joystick.addEventListener("pointerdown", (event) => {
 });
 
 joystick.addEventListener("pointermove", (event) => {
-  if (!joystickActive) return;
+  if (!joystickActive || !client || !client.connected) {
+    return;
+  }
 
   updateJoystick(event);
 });
@@ -648,7 +646,7 @@ document.getElementById("speed")
     }
   });
 
-// Se modifichi i dati, lo stato torna vuoto.
+// Se modifichi i dati MQTT, lo stato torna vuoto.
 ["host", "port", "username", "password"].forEach(id => {
   document.getElementById(id).addEventListener("input", () => {
     connectionStarted = false;
@@ -659,7 +657,9 @@ document.getElementById("speed")
 window.addEventListener("blur", emergencyStop);
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) emergencyStop();
+  if (document.hidden) {
+    emergencyStop();
+  }
 });
 
 window.addEventListener("beforeunload", emergencyStop);
