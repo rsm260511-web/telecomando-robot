@@ -180,8 +180,6 @@ button {
   margin-top: 7px;
 }
 
-/* JOYSTICK */
-
 .joystick-area {
   display: flex;
   justify-content: center;
@@ -320,16 +318,16 @@ footer {
 
   <div class="status-box">
     <span class="status-label">STATO DEL SISTEMA</span>
-    <span id="status">● OFFLINE</span>
+    <span id="status"></span>
   </div>
 
   <input id="host"
-    value="a8a1adbf.ala.eu-central-1.emqxsl.com"
+    value="a8a1adbf.ala.eu-central-1.emqsl.com"
     placeholder="Broker MQTT">
 
   <input id="port"
     type="number"
-    value="8084"
+    value="8885"
     placeholder="Porta">
 
   <input id="username"
@@ -401,32 +399,50 @@ footer {
 let client = null;
 let interval = null;
 let joystickActive = false;
+let connectionStarted = false;
 
 const topic = "robot/robot01/cmd";
 
 const joystick = document.getElementById("joystick");
 const knob = document.getElementById("knob");
 const directionText = document.getElementById("direction");
+const statusElement = document.getElementById("status");
 
 let joyX = 0;
 let joyY = 0;
 
 function setStatus(message, color) {
-  const status = document.getElementById("status");
-  status.textContent = message;
-  status.style.color = color;
+  statusElement.textContent = message;
+  statusElement.style.color = color || "";
+}
+
+function clearStatus() {
+  setStatus("", "");
+}
+
+function hasMQTTData() {
+  const host = document.getElementById("host").value.trim();
+  const port = document.getElementById("port").value.trim();
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("password").value;
+
+  return Boolean(host && port && username && password);
 }
 
 function connectMQTT() {
   const host = document.getElementById("host").value.trim();
   const port = document.getElementById("port").value.trim();
-  const username = document.getElementById("username").value;
+  const username = document.getElementById("username").value.trim();
   const password = document.getElementById("password").value;
 
   if (!host || !port || !username || !password) {
     alert("Inserisci tutti i dati MQTT.");
+    clearStatus();
+    connectionStarted = false;
     return;
   }
+
+  connectionStarted = true;
 
   emergencyStop();
 
@@ -435,7 +451,8 @@ function connectMQTT() {
     client = null;
   }
 
-  setStatus("● CONNESSIONE...", "#ffbf47");
+  // Stato invertito: mostra CONNECTED durante il tentativo.
+  setStatus("● CONNECTED...", "#ffbf47");
 
   client = mqtt.connect(`wss://${host}:${port}/mqtt`, {
     username,
@@ -448,23 +465,37 @@ function connectMQTT() {
   });
 
   client.on("connect", () => {
-    setStatus("● ONLINE", "#23d18b");
+    if (!connectionStarted) return;
+
+    // Connessione MQTT attiva: scritta invertita.
+    setStatus("● DISCONNECTED", "#23d18b");
   });
 
   client.on("reconnect", () => {
     emergencyStop();
-    setStatus("● RICONNESSIONE...", "#ffbf47");
+
+    if (connectionStarted && hasMQTTData()) {
+      setStatus("● CONNECTED...", "#ffbf47");
+    }
   });
 
   client.on("error", (error) => {
     console.error(error);
     emergencyStop();
-    setStatus("● ERRORE", "#f04452");
+
+    if (connectionStarted && hasMQTTData()) {
+      setStatus("● CONNECTED", "#f04452");
+    }
   });
 
   client.on("close", () => {
     emergencyStop();
-    setStatus("● OFFLINE", "#f04452");
+
+    if (connectionStarted && hasMQTTData()) {
+      setStatus("● CONNECTED", "#f04452");
+    } else {
+      clearStatus();
+    }
   });
 }
 
@@ -473,8 +504,6 @@ function sendJoystick() {
 
   const speed = Number(document.getElementById("speed").value);
 
-  // Coordinate da -100 a +100.
-  // Il formato JOY è da implementare nel programma ESP32.
   client.publish(
     topic,
     `JOY,${Math.round(joyX)},${Math.round(joyY)},${speed}`,
@@ -548,7 +577,9 @@ function updateJoystick(event) {
   }
 
   if (!client || !client.connected) {
-    setStatus("● PRIMA CONNETTITI", "#f04452");
+    if (connectionStarted && hasMQTTData()) {
+      setStatus("● CONNECTED", "#f04452");
+    }
     return;
   }
 
@@ -562,7 +593,9 @@ function updateJoystick(event) {
 
 joystick.addEventListener("pointerdown", (event) => {
   if (!client || !client.connected) {
-    setStatus("● PRIMA CONNETTITI", "#f04452");
+    if (connectionStarted && hasMQTTData()) {
+      setStatus("● CONNECTED", "#f04452");
+    }
     return;
   }
 
@@ -592,6 +625,14 @@ document.getElementById("speed")
       event.target.value;
   });
 
+// Quando i dati vengono modificati, nasconde lo stato.
+["host", "port", "username", "password"].forEach(id => {
+  document.getElementById(id).addEventListener("input", () => {
+    connectionStarted = false;
+    clearStatus();
+  });
+});
+
 window.addEventListener("blur", emergencyStop);
 
 document.addEventListener("visibilitychange", () => {
@@ -599,7 +640,11 @@ document.addEventListener("visibilitychange", () => {
 });
 
 window.addEventListener("beforeunload", emergencyStop);
+
+// Stato iniziale vuoto.
+clearStatus();
 </script>
 
 </body>
-</html>
+  </html>
+  
